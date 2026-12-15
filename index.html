@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>サムのポン スマホ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="サムのポン">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- PIN -->
+<section id="scrLock" class="scr" hidden>
+  <div class="lockBox">
+    <img src="icons/icon192.png" alt="" class="logo">
+    <h1 id="lockTitle">PINを入れてください</h1>
+    <p id="lockSub" class="sub"></p>
+    <div id="pinDots" class="dots"><i></i><i></i><i></i><i></i></div>
+    <p id="lockErr" class="err"></p>
+    <div class="pad" id="pad">
+      <button>1</button><button>2</button><button>3</button>
+      <button>4</button><button>5</button><button>6</button>
+      <button>7</button><button>8</button><button>9</button>
+      <span></span><button>0</button><button data-k="del">⌫</button>
+    </div>
+  </div>
+</section>
+
+<!-- ホーム -->
+<section id="scrHome" class="scr" hidden>
+  <header class="top"><b>サムのポン</b><span class="ver" id="ver"></span><button id="btnSettings" class="ghost">⚙ 設定</button></header>
+  <div class="homeBody">
+    <div id="a2hs" class="note warn" hidden>
+      <b>先に「ホーム画面に追加」をしてください</b><br>
+      下の <span class="ico">⬆︎</span>（共有）→「ホーム画面に追加」。<br>追加したアイコンから開くと、印鑑が消えにくくなります。
+    </div>
+    <label class="bigBtn">
+      📄 PDFを選んで押す
+      <input id="filePick" type="file" accept="application/pdf,.pdf" hidden>
+    </label>
+    <div class="note">
+      <b>LINE WORKS のPDFを押すとき</b>
+      <ol>
+        <li>トークのPDFを開いて <span class="ico">⬆︎</span>（共有）→「ファイルに保存」</li>
+        <li>ここで「PDFを選んで押す」→ 保存したPDFを選ぶ</li>
+        <li>押したら「送る」→ LINE WORKS を選んで送り返す</li>
+      </ol>
+    </div>
+    <div class="sealRow"><img id="sealImg" alt="印鑑"><span id="sealNote"></span></div>
+  </div>
+</section>
+
+<!-- 押す -->
+<section id="scrStamp" class="scr" hidden>
+  <header class="top">
+    <button id="btnBack" class="ghost">← 戻る</button>
+    <span id="docName" class="docName"></span>
+  </header>
+  <div class="tools">
+    <button id="btnPrev">◀</button><span id="pageNo">1 / 1</span><button id="btnNext">▶</button>
+    <button id="btnRot" title="このページを回す">↻ 回転</button>
+    <button id="btnZoom">🔍 1倍</button>
+  </div>
+  <div id="hint" class="hint">押したいところをタップ。ハンコは指で動かせます。</div>
+  <div id="view" class="view"><div id="paper" class="paper"><canvas id="cv"></canvas></div></div>
+  <div id="loupe" class="loupe" hidden><canvas id="lc" width="240" height="240"></canvas></div>
+  <footer class="bottom">
+    <button id="btnUndo" class="sub2">取り消し</button>
+    <button id="btnDone" class="primary">確定する</button>
+  </footer>
+</section>
+
+<!-- できあがり -->
+<section id="scrDone" class="scr" hidden>
+  <header class="top"><b>押しました</b></header>
+  <div class="homeBody">
+    <div class="doneMark">㊞</div>
+    <p id="doneName" class="center"></p>
+    <button id="btnShare" class="bigBtn">📤 送る（LINE WORKS など）</button>
+    <button id="btnSave" class="sub2 wide">💾 ファイルに保存</button>
+    <button id="btnRedo" class="sub2 wide">↩ 押し直す</button>
+    <button id="btnHome" class="ghost wide">ほかのPDFを押す</button>
+  </div>
+</section>
+
+<!-- 設定 -->
+<section id="scrSet" class="scr" hidden>
+  <header class="top"><button id="btnSetBack" class="ghost">← 戻る</button><b>設定</b></header>
+  <div class="homeBody">
+    <div class="sealRow big"><img id="sealImg2" alt="印鑑"></div>
+    <p class="sub center" id="sealInfo"></p>
+    <label class="row">ハンコの大きさ
+      <select id="optSize"><option value="12">12mm</option><option value="15">15mm</option><option value="18">18mm</option><option value="21">21mm</option></select>
+    </label>
+    <button id="btnPinChange" class="sub2 wide">PINを変える</button>
+    <p class="sub">試作版です。いまは「テスト」印です。本物の印鑑は、あとでサムのポン（PC）のQRから入れられるようにします。</p>
+    <p class="sub" id="storeInfo"></p>
+  </div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<div id="busy" class="busy" hidden><div>処理中…</div></div>
+
+<script src="lib/pdf-lib.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
