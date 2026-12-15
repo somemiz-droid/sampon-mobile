@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.1.0 試作';
+const VERSION = 'v0.1.1 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 

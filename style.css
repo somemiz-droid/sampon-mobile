@@ -1,4 +1,5 @@
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body{-webkit-user-select:none;user-select:none}
 html,body{margin:0;height:100%;background:#f4f5f7;color:#222;font-family:-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;-webkit-text-size-adjust:100%}
 button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#fff;color:#222;box-shadow:0 1px 2px rgba(0,0,0,.12)}
 button:active{transform:scale(.97)}
