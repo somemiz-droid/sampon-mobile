@@ -43,11 +43,11 @@ button:active{transform:scale(.97)}
 .tools button{padding:7px 10px;font-size:14px}
 .tools #pageNo{min-width:56px;text-align:center;font-size:14px}
 .hint{font-size:12px;color:#555;text-align:center;padding:4px;background:#eef6ee}
-.view{flex:1;overflow:auto;background:#8a8f96;-webkit-overflow-scrolling:touch;position:relative}
+.view{flex:1;overflow:auto;touch-action:pan-x pan-y;background:#8a8f96;-webkit-overflow-scrolling:touch;position:relative}
 .paper{position:relative;margin:10px auto;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 .paper canvas{display:block;width:100%;height:100%}
-.stamp{position:absolute;touch-action:none;opacity:.92;filter:drop-shadow(0 0 1px rgba(0,0,0,.25))}
-.stamp.sel{outline:2px dashed #1a73e8;outline-offset:2px;border-radius:50%}
+.stamp{position:absolute;pointer-events:none;opacity:.92;filter:drop-shadow(0 0 1px rgba(0,0,0,.25))}
+.stamp.sel{outline:2px dashed #1a73e8;outline-offset:-12px;border-radius:50%}
 .stamp.pop{animation:pop .3s ease-out}
 @keyframes pop{0%{transform:scale(1.35);opacity:.3}100%{transform:scale(1);opacity:.92}}
 .loupe{position:fixed;width:120px;height:120px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.45);overflow:hidden;pointer-events:none;z-index:20;background:#fff}
@@ -60,3 +60,12 @@ button:active{transform:scale(.97)}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(30,30,30,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:50;max-width:90%;text-align:center}
 .busy{position:fixed;inset:0;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;z-index:60;font-size:16px}
 [hidden]{display:none !important}
+.paper{transform-origin:0 0}
+.paper{transform-origin:0 0}
+.bottom{gap:8px}
+.bottom .hold{background:#fff;color:#c0101a;border:2px solid #d0101b;font-weight:700}
+.bottom .hold.on{background:#2e7d32;border-color:#2e7d32;color:#fff}
+.view.holding{background:#5f8f63;box-shadow:inset 0 0 0 5px #2e7d32}
+.holdSeal{position:fixed;z-index:25;pointer-events:none;opacity:.85;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45));border-radius:50%;outline:2px dashed rgba(255,255,255,.95);outline-offset:3px}
+.modeTag{display:inline-block;background:#666;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;margin-right:6px}
+.modeTag.g{background:#2e7d32}

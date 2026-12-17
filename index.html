@@ -65,13 +65,15 @@
   <div class="tools">
     <button id="btnPrev">◀</button><span id="pageNo">1 / 1</span><button id="btnNext">▶</button>
     <button id="btnRot" title="このページを回す">↻ 回転</button>
-    <button id="btnZoom">🔍 1倍</button>
+    <button id="btnZoom">⤢ 全体</button>
   </div>
-  <div id="hint" class="hint">押したいところをタップ。ハンコは指で動かせます。</div>
+  <div id="hint" class="hint"></div>
   <div id="view" class="view"><div id="paper" class="paper"><canvas id="cv"></canvas></div></div>
-  <div id="loupe" class="loupe" hidden><canvas id="lc" width="240" height="240"></canvas></div>
+  <img id="holdSeal" class="holdSeal" alt="" hidden>
   <footer class="bottom">
     <button id="btnUndo" class="sub2">取り消し</button>
+    <button id="btnHold" class="hold">㊞ ハンコを持つ</button>
+    <button id="btnPut" class="primary" hidden>ここに押す</button>
     <button id="btnDone" class="primary">確定する</button>
   </footer>
 </section>

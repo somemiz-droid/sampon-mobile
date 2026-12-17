@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.1.1 試作';
+const VERSION = 'v0.1.2 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -29,7 +29,7 @@ const TEST_SEAL = { test: true, top: 'テスト', name: '見本', dir: 'h', useT
 const S = {
   seal: TEST_SEAL, sizeMm: 18,
   pdf: null, bytes: null, name: '', page: 1, pages: 0, rot: {}, zoom: 1,
-  stamps: [], sel: null, vp: null, out: null,
+  stamps: [], vp: null, out: null, holding: false,
   screen: 'scrHome', lockedFrom: null, hiddenAt: 0,
 };
 
@@ -91,6 +91,7 @@ function refreshSeal() {
   $('sealNote').textContent = S.seal.test ? 'いまは「テスト」印です' : `${S.seal.name} さんの印鑑`;
   $('sealInfo').textContent = S.seal.test ? '試作用の「テスト」印（日付は押した日になります）' : `${S.seal.name}（日付は押した日になります）`;
   for (const im of document.querySelectorAll('.stamp')) im.src = sealUrl;
+  if ($('holdSeal')) $('holdSeal').src = sealUrl;
 }
 
 // ------------------------------------------------ PIN
@@ -154,9 +155,10 @@ $('filePick').addEventListener('change', async (e) => {
     S.bytes = new Uint8Array(await f.arrayBuffer());
     S.name = f.name;
     S.pdf = await pdfjsLib.getDocument({ data: S.bytes.slice(), cMapUrl: './lib/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/pdfjs/standard_fonts/' }).promise;
-    Object.assign(S, { page: 1, pages: S.pdf.numPages, rot: {}, zoom: 1, stamps: [], sel: null, out: null });
+    Object.assign(S, { page: 1, pages: S.pdf.numPages, rot: {}, zoom: 1, stamps: [], out: null });
     $('docName').textContent = S.name;
     show('scrStamp');
+    setHold(false);
     await render();
   } catch (err) {
     console.error(err);
@@ -165,16 +167,22 @@ $('filePick').addEventListener('change', async (e) => {
 });
 
 // ------------------------------------------------ 表示
+// 書類のまわりに画面の半分ずつ余白をとり、書類のどこでも画面の真ん中（ハンコの位置）に持ってこられるようにする
 let renderSeq = 0;
-async function render() {
+const view = () => $('view');
+function centerFrac() { // 画面の真ん中が書類のどこか（0〜1）
+  const v = view(), pp = $('paper'), w = pp.offsetWidth || 1, h = pp.offsetHeight || 1;
+  return [(v.scrollLeft + v.clientWidth / 2 - pp.offsetLeft) / w, (v.scrollTop + v.clientHeight / 2 - pp.offsetTop) / h];
+}
+async function render(keep) {
   if (!S.pdf) return;
   const seq = ++renderSeq;
   const page = await S.pdf.getPage(S.page);
   const rotation = (page.rotate + (S.rot[S.page] || 0)) % 360;
   const base = page.getViewport({ scale: 1, rotation });
-  const cssW = Math.max(200, ($('view').clientWidth - 20)) * S.zoom;
-  const scale = cssW / base.width;
-  const vp = page.getViewport({ scale, rotation });
+  const v = view();
+  const cssW = Math.max(200, v.clientWidth - 20) * S.zoom;
+  const vp = page.getViewport({ scale: cssW / base.width, rotation });
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let k = dpr; const maxPx = 12e6;
   if (vp.width * vp.height * k * k > maxPx) k = Math.sqrt(maxPx / (vp.width * vp.height));
@@ -183,14 +191,19 @@ async function render() {
   await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: k !== 1 ? [k, 0, 0, k, 0, 0] : null }).promise;
   if (seq !== renderSeq) return;
   cv.id = 'cv';
-  const paper = $('paper');
-  paper.style.width = vp.width + 'px'; paper.style.height = vp.height + 'px';
+  const pp = $('paper');
+  pp.style.transform = '';
+  pp.style.width = vp.width + 'px'; pp.style.height = vp.height + 'px';
+  pp.style.margin = `${Math.round(v.clientHeight / 2)}px ${Math.round(v.clientWidth / 2)}px`;
   $('cv').replaceWith(cv);
   S.vp = vp;
+  // 見ていた所を保つ。keep = [書類の割合x, y, 画面上のx, y]（省略時は画面の真ん中）
+  const [fx, fy, sx, sy] = keep || [0.5, (v.clientHeight / 2) / vp.height, v.clientWidth / 2, v.clientHeight / 2];
+  v.scrollLeft = pp.offsetLeft + fx * vp.width - sx;
+  v.scrollTop = pp.offsetTop + fy * vp.height - sy;
   $('pageNo').textContent = `${S.page} / ${S.pages}`;
   $('btnPrev').disabled = S.page <= 1; $('btnNext').disabled = S.page >= S.pages;
-  $('btnZoom').textContent = `🔍 ${S.zoom}倍`;
-  drawStamps();
+  drawStamps(); drawHold();
 }
 function drawStamps() {
   const paper = $('paper');
@@ -200,87 +213,89 @@ function drawStamps() {
     const [x, y] = S.vp.convertToViewportPoint(st.ux, st.uy);
     const size = st.sizeMm * MM * S.vp.scale;
     const im = document.createElement('img');
-    im.className = 'stamp' + (st === S.sel ? ' sel' : '') + (st.fresh ? ' pop' : '');
+    im.className = 'stamp' + (st.fresh ? ' pop' : '');
     st.fresh = false;
     im.src = sealUrl; im.draggable = false;
     Object.assign(im.style, { left: x - size / 2 + 'px', top: y - size / 2 + 'px', width: size + 'px', height: size + 'px' });
-    im._st = st;
     paper.append(im);
   }
   $('btnDone').disabled = !S.stamps.length;
   $('btnUndo').disabled = !S.stamps.length;
 }
-function paperPoint(e) { const r = $('paper').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 
-// タップで置く／ハンコをドラッグで動かす
-let down = null;
-$('paper').addEventListener('pointerdown', (e) => {
-  const im = e.target.closest('.stamp');
-  if (im) {
-    e.preventDefault();
-    im.setPointerCapture(e.pointerId);
-    const [px, py] = paperPoint(e);
-    const [sx, sy] = S.vp.convertToViewportPoint(im._st.ux, im._st.uy);
-    down = { drag: im._st, dx: sx - px, dy: sy - py, el: im };
-    S.sel = im._st; im.classList.add('sel');
-    showLoupe(e, sx, sy);
-    return;
-  }
-  down = { x: e.clientX, y: e.clientY, t: Date.now() };
-});
-$('paper').addEventListener('pointermove', (e) => {
-  if (!down || !down.drag) return;
-  e.preventDefault();
-  const [px, py] = paperPoint(e);
-  const x = px + down.dx, y = py + down.dy;
-  const size = down.drag.sizeMm * MM * S.vp.scale;
-  down.el.style.left = x - size / 2 + 'px'; down.el.style.top = y - size / 2 + 'px';
-  [down.drag.ux, down.drag.uy] = S.vp.convertToPdfPoint(x, y);
-  showLoupe(e, x, y);
-});
-const endDown = (e) => {
-  if (!down) return;
-  if (down.drag) { hideLoupe(); drawStamps(); down = null; return; }
-  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-  if (e.type === 'pointerup' && moved < 10 && Date.now() - down.t < 600) {
-    const [x, y] = paperPoint(e);
-    const [ux, uy] = S.vp.convertToPdfPoint(x, y);
-    const st = { page: S.page, ux, uy, sizeMm: S.sizeMm, fresh: true };
-    S.stamps.push(st); S.sel = st;
-    if (navigator.vibrate) navigator.vibrate(15);
-    drawStamps();
-    $('hint').textContent = '位置はハンコを指で動かして直せます。よければ「確定する」。';
-  }
-  down = null;
-};
-$('paper').addEventListener('pointerup', endDown);
-$('paper').addEventListener('pointercancel', endDown);
-
-// ルーペ（指の上に拡大表示）
-function showLoupe(e, x, y) {
-  const L = $('loupe'), lc = $('lc'), g = lc.getContext('2d');
-  const cv = $('cv'), k = cv.width / S.vp.width, Z = 2.5; // 画面の2.5倍
-  const half = 120 / 2 / Z; // 表示範囲（css px）の半分
-  g.fillStyle = '#fff'; g.fillRect(0, 0, 240, 240);
-  g.drawImage(cv, (x - half) * k, (y - half) * k, half * 2 * k, half * 2 * k, 0, 0, 240, 240);
-  if (down && down.drag) {
-    const size = down.drag.sizeMm * MM * S.vp.scale * Z * 2;
-    const im = down.el; g.globalAlpha = 0.9; g.drawImage(im, 120 - size / 2, 120 - size / 2, size, size); g.globalAlpha = 1;
-  }
-  g.strokeStyle = 'rgba(26,115,232,.8)'; g.lineWidth = 2; g.beginPath(); g.moveTo(120, 100); g.lineTo(120, 140); g.moveTo(100, 120); g.lineTo(140, 120); g.stroke();
-  L.style.left = Math.min(Math.max(e.clientX - 60, 4), innerWidth - 124) + 'px';
-  L.style.top = Math.max(e.clientY - 190, 4) + 'px';
-  L.hidden = false;
+// ハンコを持つ／離す
+function setHold(on) {
+  S.holding = on;
+  view().classList.toggle('holding', on);
+  $('btnHold').textContent = on ? 'ハンコを離す' : '㊞ ハンコを持つ';
+  $('btnHold').classList.toggle('on', on);
+  $('btnPut').hidden = !on; $('btnDone').hidden = on; $('btnUndo').hidden = on;
+  $('hint').innerHTML = on
+    ? '<span class="modeTag g">ハンコモード</span>書類を動かして、押したい所をハンコに合わせる'
+    : '<span class="modeTag">見るモード</span>指で動かす・2本指で拡大';
+  drawHold();
 }
-const hideLoupe = () => ($('loupe').hidden = true);
+function drawHold(k = 1) {
+  const im = $('holdSeal');
+  if (!S.holding || !S.vp) { im.hidden = true; return; }
+  const r = view().getBoundingClientRect();
+  const size = S.sizeMm * MM * S.vp.scale * k;
+  im.src = sealUrl;
+  Object.assign(im.style, { left: r.left + r.width / 2 - size / 2 + 'px', top: r.top + r.height / 2 - size / 2 + 'px', width: size + 'px', height: size + 'px' });
+  im.hidden = false;
+}
+$('btnHold').onclick = () => setHold(!S.holding);
+$('btnPut').onclick = () => {
+  if (!S.vp) return;
+  const v = view(), pp = $('paper');
+  const px = v.scrollLeft + v.clientWidth / 2 - pp.offsetLeft, py = v.scrollTop + v.clientHeight / 2 - pp.offsetTop;
+  if (px < 0 || py < 0 || px > pp.offsetWidth || py > pp.offsetHeight) return toast('書類の外です。書類を動かして合わせてください');
+  const [ux, uy] = S.vp.convertToPdfPoint(px, py);
+  S.stamps.push({ page: S.page, ux, uy, sizeMm: S.sizeMm, fresh: true });
+  if (navigator.vibrate) navigator.vibrate(20);
+  setHold(false);
+  drawStamps();
+  toast('押しました。ずれたら「取り消し」で戻せます', 1800);
+};
+
+// 2本指で拡大・縮小（指を離したら、その倍率で描き直す）
+let pinch = null;
+view().addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 2 || !S.vp) return;
+  e.preventDefault();
+  const [a, b] = e.touches, v = view(), pp = $('paper'), r = v.getBoundingClientRect();
+  const mx = (a.clientX + b.clientX) / 2 - r.left, my = (a.clientY + b.clientY) / 2 - r.top;
+  const ox = v.scrollLeft + mx - pp.offsetLeft, oy = v.scrollTop + my - pp.offsetTop; // 書類上の位置（px）
+  pinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z0: S.zoom, ox, oy, mx, my, k: 1 };
+  pp.style.transformOrigin = `${ox}px ${oy}px`;
+}, { passive: false });
+view().addEventListener('touchmove', (e) => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  const [a, b] = e.touches;
+  const z = Math.min(Math.max(pinch.z0 * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d0, 1), 5);
+  pinch.k = z / pinch.z0;
+  $('paper').style.transform = `scale(${pinch.k})`;
+  drawHold(pinch.k);
+}, { passive: false });
+const pinchEnd = (e) => {
+  if (!pinch || (e.touches && e.touches.length >= 2)) return;
+  const p = pinch; pinch = null;
+  const pp = $('paper');
+  S.zoom = p.z0 * p.k;
+  render([p.ox / pp.offsetWidth, p.oy / pp.offsetHeight, p.mx, p.my]);
+};
+view().addEventListener('touchend', pinchEnd);
+view().addEventListener('touchcancel', pinchEnd);
+document.addEventListener('gesturestart', (e) => e.preventDefault()); // iPhone の画面全体の拡大を止める
 
 $('btnPrev').onclick = () => { if (S.page > 1) { S.page--; render(); } };
 $('btnNext').onclick = () => { if (S.page < S.pages) { S.page++; render(); } };
 $('btnRot').onclick = () => { S.rot[S.page] = ((S.rot[S.page] || 0) + 90) % 360; render(); };
-$('btnZoom').onclick = () => { S.zoom = S.zoom >= 3 ? 1 : S.zoom + 1; render(); };
+$('btnZoom').onclick = () => { S.zoom = 1; render(); };
 $('btnUndo').onclick = () => { const st = S.stamps.pop(); if (st && st.page !== S.page) { S.page = st.page; render(); } else drawStamps(); };
-$('btnBack').onclick = () => { if (S.stamps.length && !confirm('押したハンコは消えます。戻りますか？')) return; show('scrHome'); };
-window.addEventListener('resize', () => { if (S.screen === 'scrStamp') render(); });
+$('btnBack').onclick = () => { if (S.stamps.length && !confirm('押したハンコは消えます。戻りますか？')) return; setHold(false); show('scrHome'); };
+window.addEventListener('resize', () => { if (S.screen === 'scrStamp' && S.vp) { const [fx, fy] = centerFrac(); const v = view(); render([fx, fy, v.clientWidth / 2, v.clientHeight / 2]); } });
 
 // ------------------------------------------------ 確定（PDFに書き込む）
 $('btnDone').onclick = async () => {
@@ -322,7 +337,7 @@ $('btnSave').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 };
-$('btnRedo').onclick = () => { show('scrStamp'); render(); };
+$('btnRedo').onclick = () => { show('scrStamp'); setHold(false); render(); };
 $('btnHome').onclick = () => { Object.assign(S, { pdf: null, bytes: null, stamps: [], out: null }); show('scrHome'); };
 
 // ------------------------------------------------ 設定
