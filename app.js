@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.2.5 試作';
+const VERSION = 'v0.2.6 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -121,6 +121,8 @@ function lock(mode) {
   $('lockTitle').textContent = t[0]; $('lockSub').textContent = t[1]; $('lockErr').textContent = '';
   $('btnBio').hidden = !(mode === 'enter' && S.bio);
   drawDots(); show('scrLock');
+  // パスキーを設定してあれば、自動で Face ID（指紋）を出す（出なかったときはボタンで）
+  if (mode === 'enter' && S.bio && !document.hidden) setTimeout(() => bioAuto(), 300);
 }
 function drawDots() { [...$('pinDots').children].forEach((d, i) => d.classList.toggle('on', i < pin.buf.length)); }
 function pinErr(msg) { $('lockErr').textContent = msg; pin.buf = ''; drawDots(); const d = $('pinDots'); d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake'); }
@@ -589,6 +591,13 @@ async function bioCheck() {
   const r = await navigator.credentials.get({ publicKey: { challenge: rnd(32), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: S.bio.id }], userVerification: 'required', timeout: 60000 } });
   const flags = new Uint8Array(r.response.authenticatorData)[32];
   return !!(flags & 0x04); // 本人確認（顔・指紋）ができた
+}
+let bioBusy = false;
+async function bioAuto() {
+  if (bioBusy || $('scrLock').hidden || pin.mode !== 'enter') return;
+  bioBusy = true;
+  try { if (await bioCheck()) { pin.fails = 0; unlock(); } } catch (e) { console.warn('auto', e && e.name); }
+  bioBusy = false;
 }
 $('btnBio').onclick = async () => {
   $('lockErr').textContent = '';
