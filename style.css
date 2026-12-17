@@ -57,7 +57,7 @@ button:active{transform:scale(.97)}
 .bottom .primary:disabled{opacity:.4}
 /* 完了 */
 .doneMark{font-size:72px;color:#d0101b;text-align:center;animation:pop .4s}
-.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(30,30,30,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:50;max-width:90%;text-align:center}
+.toast{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(30,30,30,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:50;max-width:90%;text-align:center}
 .busy{position:fixed;inset:0;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;z-index:60;font-size:16px}
 [hidden]{display:none !important}
 .paper{transform-origin:0 0}
@@ -106,3 +106,4 @@ button:active{transform:scale(.97)}
 .big{font-size:17px;padding:14px}
 .bioBtn{display:block;width:100%;margin:6px 0 4px;padding:14px;font-size:17px;font-weight:700;background:#fff;color:#2e7d32;border:2px solid #2e7d32}
 .row .sw{width:24px;height:24px}
+.secT{font-size:16px;margin:10px 0 -4px;padding-top:10px;border-top:1px solid #e3e5e8}

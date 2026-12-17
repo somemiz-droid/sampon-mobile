@@ -2,13 +2,13 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.2.3 試作';
+const VERSION = 'v0.2.5 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
 const $ = (id) => document.getElementById(id);
 const MM = 72 / 25.4; // 1mm = pt
-const LOCK_AFTER_MS = 5 * 60 * 1000;
+let lockAfterMs = 5 * 60 * 1000; // パスワードを聞くまでの時間（設定で変える。0＝即時）
 
 // ------------------------------------------------ 保存（IndexedDB）
 const db = {
@@ -37,6 +37,7 @@ const S = {
 function show(id) {
   for (const s of document.querySelectorAll('.scr')) s.hidden = s.id !== id;
   if (id !== 'scrLock') S.screen = id;
+  if (id === 'scrHome' && typeof pendingUpdate !== 'undefined' && pendingUpdate) applyUpdate();
 }
 let toastT;
 function toast(msg, ms = 2200) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms); }
@@ -130,7 +131,9 @@ async function pinDone() {
     if (p !== pin.first) { pin.mode = 'set'; $('lockTitle').textContent = 'パスワードを決めてください'; return pinErr('合いませんでした。最初からお願いします'); }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     await db.set('pin', { salt, hash: await hashPin(p, salt) });
-    toast('パスワードを決めました'); return unlock();
+    toast('パスワードを決めました'); unlock();
+    if (!pin.changing && !S.bio && await bioSupported()) askBio();
+    pin.changing = false; return;
   }
   // enter / change
   if (Date.now() < pin.until) return pinErr(`しばらく待ってください（${Math.ceil((pin.until - Date.now()) / 1000)}秒）`);
@@ -138,7 +141,7 @@ async function pinDone() {
   const h = await hashPin(p, saved.salt);
   if (h.every((b, i) => b === saved.hash[i])) {
     pin.fails = 0;
-    if (pin.mode === 'change') { pin.mode = 'set'; pin.buf = ''; $('lockTitle').textContent = '新しいパスワードを決めてください'; $('lockErr').textContent = ''; drawDots(); return; }
+    if (pin.mode === 'change') { pin.changing = true; pin.mode = 'set'; pin.buf = ''; $('lockTitle').textContent = '新しいパスワードを決めてください'; $('lockErr').textContent = ''; drawDots(); return; }
     return unlock();
   }
   pin.fails++;
@@ -153,9 +156,17 @@ $('pad').addEventListener('click', (e) => {
   pin.buf += b.textContent; drawDots();
   if (pin.buf.length === 4) setTimeout(pinDone, 120);
 });
+let lastSaved = 0;
+const saveActive = (force) => { const t = Date.now(); if (!force && t - lastSaved < 5000) return; lastSaved = t; db.set('lastActive', t).catch(() => {}); };
+const markActive = () => { S.hiddenAt = Date.now(); saveActive(true); };
+// 使っている間も「最後に使った時刻」を覚えておく（iPhone がアプリを閉じても判断できるように）
+document.addEventListener('pointerdown', () => { if (S.screen !== 'scrLock' && $('scrLock').hidden) saveActive(); }, true);
+setInterval(() => { if (!document.hidden && $('scrLock').hidden) saveActive(true); }, 15000);
+window.addEventListener('pagehide', () => { if (S.screen !== 'scrLock') markActive(); });
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { S.hiddenAt = Date.now(); return; }
-  if (S.hiddenAt && Date.now() - S.hiddenAt > LOCK_AFTER_MS && S.screen !== 'scrLock' && (await db.get('pin'))) lock('enter');
+  if (document.hidden) { if (S.screen !== 'scrLock') markActive(); return; }
+  if (S.hiddenAt && Date.now() - S.hiddenAt >= lockAfterMs && S.screen !== 'scrLock' && (await db.get('pin'))) lock('enter');
+  checkUpdate();
 });
 
 // ------------------------------------------------ PDFを開く
@@ -385,7 +396,7 @@ function openSheet(title, body) {
   const b = $('sheetBody'); b.textContent = ''; b.append(body);
   $('sheetBg').hidden = false; $('sheet').hidden = false;
 }
-function closeSheet() { $('sheetBg').hidden = true; $('sheet').hidden = true; }
+function closeSheet() { $('sheetBg').hidden = true; $('sheet').hidden = true; $('btnSheetClose').textContent = '閉じる'; }
 $('btnSheetClose').onclick = closeSheet;
 $('sheetBg').onclick = closeSheet;
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -591,6 +602,48 @@ $('optBio').onchange = async (e) => {
   } else { S.bio = null; await db.set('bio', null); toast('Face ID（指紋）で開くのをやめました'); }
 };
 
+
+// ------------------------------------------------ 新しい版が出たら自動で切り替える（押している途中は、ホームに戻ってから）
+var pendingUpdate = '';
+async function checkUpdate() {
+  try {
+    const r = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.json()).version;
+    if (!v || v === VERSION.split(' ')[0]) return;
+    // 同じ版への切り替えを10分以内にもう試していたら、くり返さない（ファイルの反映待ちで行ったり来たりしないように）
+    const tried = await db.get('updTry'); if (tried && tried.v === v && Date.now() - tried.at < 10 * 60e3) return;
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) { try { await reg.update(); } catch {} }
+    pendingUpdate = v;
+    applyUpdate();
+  } catch { /* つながらないときは何もしない */ }
+}
+async function applyUpdate() {
+  if (!pendingUpdate || !['scrHome', 'scrSet', 'scrLock'].includes(document.querySelector('.scr:not([hidden])')?.id)) return;
+  try { sessionStorage.setItem('samponUpdated', pendingUpdate); } catch {}
+  await db.set('updTry', { v: pendingUpdate, at: Date.now() }).catch(() => {});
+  if (S.screen !== 'scrLock' && document.querySelector('#scrLock[hidden]')) await db.set('lastActive', Date.now()).catch(() => {});
+  setTimeout(() => location.reload(), 1200); // 新しい部品が届くのを少し待つ
+}
+$('optLockAfter').onchange = async (e) => { lockAfterMs = Number(e.target.value); await db.set('lockAfter', lockAfterMs); toast(`パスワードを聞くまで：${e.target.selectedOptions[0].textContent}`); };
+
+
+// 最初にパスワードを決めたあと：パスキー（Face ID・指紋）を設定するか聞く
+function askBio() {
+  const box = document.createElement('div');
+  box.append(el('<p class="sub" style="margin:0 4px 12px">設定すると、次から顔や指紋で開けます。あとで「設定」→「プライバシー」からも設定できます。</p>'));
+  const yes = el('<button class="opt">🙂 パスキーを設定する</button>');
+  yes.onclick = async () => {
+    closeSheet();
+    try { await bioRegister(); $('optBio').checked = true; toast('次から Face ID（指紋）で開けます'); }
+    catch (e) { console.warn(e); toast('パスキーを設定できませんでした。あとで設定からもできます', 3000); }
+  };
+  box.append(yes);
+  openSheet('パスキー（Face ID・指紋）を設定しますか？', box);
+  $('btnSheetClose').textContent = 'あとで';
+}
+
 // ------------------------------------------------ 起動
 (async function boot() {
   $('ver').textContent = VERSION;
@@ -604,11 +657,19 @@ $('optBio').onchange = async (e) => {
     S.held = defaultSeal();
     S.sizeMm = (await db.get('sizeMm')) || 18;
     S.bio = (await db.get('bio')) || null;
+    const la = await db.get('lockAfter'); if (la !== undefined && la !== null) lockAfterMs = Number(la);
   } catch (err) { console.warn(err); }
   $('optSize').value = String(S.sizeMm);
   refreshSeal();
   S.screen = 'scrHome';
   if (await bioSupported()) { $('bioRow').hidden = false; $('bioNote').hidden = false; $('optBio').checked = !!S.bio; } else S.bio = null;
-  lock((await db.get('pin')) ? 'enter' : 'set');
+  $('optLockAfter').value = String(lockAfterMs);
+  const hasPin = await db.get('pin'), last = await db.get('lastActive');
+  // 前に使ってから「聞くまでの時間」がたっていなければ、パスワードを聞かない（即時は毎回聞く）
+  if (!hasPin) lock('set');
+  else if (lockAfterMs > 0 && last && Date.now() - last < lockAfterMs) { S.hiddenAt = last; show('scrHome'); }
+  else lock('enter');
+  try { const u = sessionStorage.getItem('samponUpdated'); if (u) { sessionStorage.removeItem('samponUpdated'); setTimeout(() => toast(`新しい版（${u}）になりました`, 2600), 400); } } catch {}
+  setTimeout(checkUpdate, 3000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();
