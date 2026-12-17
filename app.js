@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.2.1 試作';
+const VERSION = 'v0.2.2 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -116,8 +116,9 @@ async function hashPin(p, salt) {
 function lock(mode) {
   pin.mode = mode; pin.buf = ''; pin.first = '';
   S.lockedFrom = S.screen;
-  const t = { enter: ['PINを入れてください', ''], set: ['PINを決めてください', '4けたの数字。開くときに使います'], set2: ['もう一度入れてください', ''], change: ['いまのPINを入れてください', ''] }[mode];
+  const t = { enter: ['パスワードを入れてください', '4けたの数字'], set: ['パスワードを決めてください', '4けたの数字。サムのポンを開くときに使います'], set2: ['もう一度入れてください', '確かめのため、同じ4けたをもう一度'], change: ['いまのパスワードを入れてください', ''] }[mode];
   $('lockTitle').textContent = t[0]; $('lockSub').textContent = t[1]; $('lockErr').textContent = '';
+  $('btnBio').hidden = !(mode === 'enter' && S.bio);
   drawDots(); show('scrLock');
 }
 function drawDots() { [...$('pinDots').children].forEach((d, i) => d.classList.toggle('on', i < pin.buf.length)); }
@@ -126,10 +127,10 @@ async function pinDone() {
   const p = pin.buf;
   if (pin.mode === 'set') { pin.first = p; pin.buf = ''; pin.mode = 'set2'; $('lockTitle').textContent = 'もう一度入れてください'; $('lockSub').textContent = ''; drawDots(); return; }
   if (pin.mode === 'set2') {
-    if (p !== pin.first) { pin.mode = 'set'; $('lockTitle').textContent = 'PINを決めてください'; return pinErr('合いませんでした。最初からお願いします'); }
+    if (p !== pin.first) { pin.mode = 'set'; $('lockTitle').textContent = 'パスワードを決めてください'; return pinErr('合いませんでした。最初からお願いします'); }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     await db.set('pin', { salt, hash: await hashPin(p, salt) });
-    toast('PINを決めました'); return unlock();
+    toast('パスワードを決めました'); return unlock();
   }
   // enter / change
   if (Date.now() < pin.until) return pinErr(`しばらく待ってください（${Math.ceil((pin.until - Date.now()) / 1000)}秒）`);
@@ -137,12 +138,12 @@ async function pinDone() {
   const h = await hashPin(p, saved.salt);
   if (h.every((b, i) => b === saved.hash[i])) {
     pin.fails = 0;
-    if (pin.mode === 'change') { pin.mode = 'set'; pin.buf = ''; $('lockTitle').textContent = '新しいPINを決めてください'; $('lockErr').textContent = ''; drawDots(); return; }
+    if (pin.mode === 'change') { pin.mode = 'set'; pin.buf = ''; $('lockTitle').textContent = '新しいパスワードを決めてください'; $('lockErr').textContent = ''; drawDots(); return; }
     return unlock();
   }
   pin.fails++;
   if (pin.fails >= 5) { pin.until = Date.now() + 30000; pin.fails = 0; return pinErr('5回まちがえました。30秒待ってください'); }
-  pinErr('PINがちがいます');
+  pinErr('パスワードがちがいます');
 }
 function unlock() { show(S.lockedFrom && S.lockedFrom !== 'scrLock' ? S.lockedFrom : 'scrHome'); if (S.screen === 'scrStamp') render(); }
 $('pad').addEventListener('click', (e) => {
@@ -561,6 +562,35 @@ function stopCam() {
 }
 $('btnCamClose').onclick = () => { stopCam(); show('scrSet'); };
 
+
+// ------------------------------------------------ Face ID（指紋）で開く（パスキー。顔・指紋の情報はスマホから出ない）
+const bioSupported = async () => { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } };
+const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
+async function bioRegister() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'サムのポン', id: location.hostname }, user: { id: rnd(16), name: 'sampon', displayName: 'サムのポン' },
+    challenge: rnd(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000, attestation: 'none' } });
+  S.bio = { id: new Uint8Array(cred.rawId) };
+  await db.set('bio', S.bio);
+}
+async function bioCheck() {
+  const r = await navigator.credentials.get({ publicKey: { challenge: rnd(32), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: S.bio.id }], userVerification: 'required', timeout: 60000 } });
+  const flags = new Uint8Array(r.response.authenticatorData)[32];
+  return !!(flags & 0x04); // 本人確認（顔・指紋）ができた
+}
+$('btnBio').onclick = async () => {
+  $('lockErr').textContent = '';
+  try { if (await bioCheck()) { pin.fails = 0; return unlock(); } } catch (e) { console.warn(e); }
+  $('lockErr').textContent = 'Face ID で開けませんでした。パスワードを入れてください';
+};
+$('optBio').onchange = async (e) => {
+  if (e.target.checked) {
+    try { await bioRegister(); toast('次から Face ID（指紋）で開けます'); }
+    catch (err) { console.warn(err); e.target.checked = false; toast('Face ID（指紋）を使えませんでした', 3000); }
+  } else { S.bio = null; await db.set('bio', null); toast('Face ID（指紋）で開くのをやめました'); }
+};
+
 // ------------------------------------------------ 起動
 (async function boot() {
   $('ver').textContent = VERSION;
@@ -573,10 +603,12 @@ $('btnCamClose').onclick = () => { stopCam(); show('scrSet'); };
     S.defaultId = (await db.get('defaultId')) || '';
     S.held = defaultSeal();
     S.sizeMm = (await db.get('sizeMm')) || 18;
+    S.bio = (await db.get('bio')) || null;
   } catch (err) { console.warn(err); }
   $('optSize').value = String(S.sizeMm);
   refreshSeal();
   S.screen = 'scrHome';
+  if (await bioSupported()) { $('bioRow').hidden = false; $('bioNote').hidden = false; $('optBio').checked = !!S.bio; } else S.bio = null;
   lock((await db.get('pin')) ? 'enter' : 'set');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();

@@ -15,14 +15,15 @@
 </head>
 <body>
 
-<!-- PIN -->
+<!-- パスワード（4けた）・Face ID -->
 <section id="scrLock" class="scr" hidden>
   <div class="lockBox">
     <img src="icons/icon192.png" alt="" class="logo">
-    <h1 id="lockTitle">PINを入れてください</h1>
+    <h1 id="lockTitle">パスワードを入れてください</h1>
     <p id="lockSub" class="sub"></p>
     <div id="pinDots" class="dots"><i></i><i></i><i></i><i></i></div>
     <p id="lockErr" class="err"></p>
+    <button id="btnBio" class="bioBtn" hidden>🙂 Face ID（指紋）で開く</button>
     <div class="pad" id="pad">
       <button>1</button><button>2</button><button>3</button>
       <button>4</button><button>5</button><button>6</button>
@@ -103,7 +104,9 @@
     <label class="row">最初のハンコの大きさ<br>（全体表示のとき）
       <select id="optSize"><option value="12">12mm</option><option value="15">15mm</option><option value="18">18mm</option><option value="21">21mm</option></select>
     </label>
-    <button id="btnPinChange" class="sub2 wide">PINを変える</button>
+    <label id="bioRow" class="row" hidden>Face ID（指紋）で開く<input type="checkbox" id="optBio" class="sw"></label>
+    <p id="bioNote" class="sub" hidden>オンにすると、開くときに Face ID（指紋）が出ます。うまくいかないときは、パスワードでも開けます。</p>
+    <button id="btnPinChange" class="sub2 wide">パスワードを変える</button>
     <p class="sub">ハンコは、管理者がPCのサムのポンで作ったQRを読んで追加します。ハンコの字（明朝・丸ゴシック）がこのスマホに入っていないときは、ゴシックで描きます。</p>
     <p class="sub" id="storeInfo"></p>
   </div>
