@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.1.3 試作';
+const VERSION = 'v0.2.0 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -25,9 +25,9 @@ const db = {
   async set(k, v) { const d = await this.open(); return new Promise((ok, ng) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ng(t.error); }); },
 };
 
-const TEST_SEAL = { test: true, top: 'テスト', name: '見本', dir: 'h', useTop: true, useDate: true, useName: true };
+const TEST_SEAL = { id: 'test', test: true, label: 'テスト', top: 'テスト', name: '見本', dir: 'h', use: { top: true, date: true, name: true } };
 const S = {
-  seal: TEST_SEAL, sizeMm: 18,
+  seals: [], defaultId: '', held: TEST_SEAL, sizeMm: 18,
   pdf: null, bytes: null, name: '', page: 1, pages: 0, rot: {}, zoom: 1,
   stamps: [], vp: null, out: null, holding: false,
   screen: 'scrHome', lockedFrom: null, hiddenAt: 0,
@@ -43,17 +43,17 @@ function toast(msg, ms = 2200) { const t = $('toast'); t.textContent = msg; t.hi
 const busy = (on) => ($('busy').hidden = !on);
 
 // ------------------------------------------------ 印影
-function sealCanvas(px = 600, date = new Date()) {
+function sealCanvas(seal, px = 600, date = new Date()) {
   const c = document.createElement('canvas'); c.width = c.height = px;
   const g = c.getContext('2d');
   const W = px, C = W / 2, k = px / 300, r = W / 2 - 8 * k, red = '#d0101b';
   g.strokeStyle = red; g.fillStyle = red; g.lineWidth = 9 * k;
   g.beginPath(); g.arc(C, C, r, 0, Math.PI * 2); g.stroke();
-  const s = S.seal, items = [];
+  const s = seal || TEST_SEAL, u = s.use || {}, items = [];
   const yy = String(date.getFullYear()).slice(2), mm = String(date.getMonth() + 1).padStart(2, '0'), dd = String(date.getDate()).padStart(2, '0');
-  if (s.useTop && s.top) items.push({ kind: 'top', text: s.top });
-  if (s.useDate) items.push({ kind: 'date', text: `${yy}.${mm}.${dd}`, parts: [yy, mm, dd] });
-  if (s.useName && s.name) items.push({ kind: 'name', text: s.name });
+  if (u.top && s.top) items.push({ kind: 'top', text: s.top });
+  if (u.date) items.push({ kind: 'date', text: `${yy}.${mm}.${dd}`, parts: [yy, mm, dd] });
+  if (u.name && s.name) items.push({ kind: 'name', text: s.name });
   const n = items.length;
   const font = (p) => `bold ${p}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif`;
   const chord = (off) => 2 * Math.sqrt(Math.max(r * r - off * off, 0));
@@ -84,15 +84,25 @@ function sealCanvas(px = 600, date = new Date()) {
   }
   return c;
 }
-let sealUrl = '';
-function refreshSeal() {
-  sealUrl = sealCanvas(300).toDataURL('image/png');
-  $('sealImg').src = $('sealImg2').src = sealUrl;
-  $('sealNote').textContent = S.seal.test ? 'いまは「テスト」印です' : `${S.seal.name} さんの印鑑`;
-  $('sealInfo').textContent = S.seal.test ? '試作用の「テスト」印（日付は押した日になります）' : `${S.seal.name}（日付は押した日になります）`;
-  for (const im of document.querySelectorAll('.stamp')) im.src = sealUrl;
-  if ($('holdSeal')) $('holdSeal').src = sealUrl;
+// ハンコの一覧（本物が1つもないときは「テスト」印）
+const sealList = () => (S.seals.length ? S.seals : [TEST_SEAL]);
+const defaultSeal = () => sealList().find((s) => s.id === S.defaultId) || sealList()[0];
+const sealById = (id) => sealList().find((s) => s.id === id) || S.seals.find((s) => s.id === id) || TEST_SEAL;
+const urlCache = new Map();
+function urlOf(seal) {
+  const key = (seal && seal.id) + '|' + new Date().toDateString();
+  if (!urlCache.has(key)) urlCache.set(key, sealCanvas(seal, 300).toDataURL('image/png'));
+  return urlCache.get(key);
 }
+const sealTitle = (s) => (s.test ? 'テスト印' : `${s.uname ? s.uname + ' ' : ''}${s.label}`);
+function refreshSeal() {
+  const d = defaultSeal();
+  $('sealImg').src = urlOf(d);
+  $('sealNote').textContent = d.test ? 'いまは「テスト」印です（設定からハンコを追加できます）' : `いつも持つハンコ：${sealTitle(d)}`;
+  if (!sealList().some((s) => s.id === S.held.id)) S.held = d;
+  renderSealGrid();
+}
+async function saveSeals() { await db.set('seals', S.seals); await db.set('defaultId', S.defaultId); refreshSeal(); }
 
 // ------------------------------------------------ PIN
 const pin = { mode: 'enter', buf: '', first: '', fails: 0, until: 0 };
@@ -158,6 +168,7 @@ $('filePick').addEventListener('change', async (e) => {
     Object.assign(S, { page: 1, pages: S.pdf.numPages, rot: {}, zoom: 1, stamps: [], out: null });
     $('docName').textContent = S.name;
     show('scrStamp');
+    S.held = defaultSeal();
     setHold(false);
     await render();
   } catch (err) {
@@ -216,7 +227,7 @@ function drawStamps() {
     const im = document.createElement('img');
     im.className = 'stamp' + (st.fresh ? ' pop' : '');
     st.fresh = false;
-    im.src = sealUrl; im.draggable = false;
+    im.src = urlOf(sealById(st.sealId)); im.draggable = false;
     Object.assign(im.style, { left: x - size / 2 + 'px', top: y - size / 2 + 'px', width: size + 'px', height: size + 'px' });
     paper.append(im);
   }
@@ -231,6 +242,7 @@ function setHold(on) {
   $('btnHold').textContent = on ? 'ハンコを離す' : '㊞ ハンコを持つ';
   $('btnHold').classList.toggle('on', on);
   $('btnPut').hidden = !on; $('btnDone').hidden = on; $('btnUndo').hidden = on;
+  $('btnSwap').hidden = !on || sealList().length < 2;
   $('hint').innerHTML = on
     ? '<span class="modeTag g">ハンコモード</span>書類を動かして、押したい所をハンコに合わせる'
     : '<span class="modeTag">見るモード</span>指で動かす・2本指で拡大';
@@ -245,7 +257,7 @@ function drawHold(k = 1) {
   const r = view().getBoundingClientRect();
   const scale = S.vp.scale * k, mm = holdMm(scale), size = mm * MM * scale;
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  im.src = sealUrl;
+  im.src = urlOf(S.held);
   Object.assign(im.style, { left: cx - size / 2 + 'px', top: cy - size / 2 + 'px', width: size + 'px', height: size + 'px' });
   lb.textContent = `押される大きさ ${Math.round(mm)}mm` + (mm <= MIN_MM + 0.01 ? '（最小）' : mm >= MAX_MM - 0.01 ? '（最大）' : '');
   lb.style.left = cx + 'px'; lb.style.top = cy + size / 2 + 12 + 'px';
@@ -258,7 +270,7 @@ $('btnPut').onclick = () => {
   const px = v.scrollLeft + v.clientWidth / 2 - pp.offsetLeft, py = v.scrollTop + v.clientHeight / 2 - pp.offsetTop;
   if (px < 0 || py < 0 || px > pp.offsetWidth || py > pp.offsetHeight) return toast('書類の外です。書類を動かして合わせてください');
   const [ux, uy] = S.vp.convertToPdfPoint(px, py);
-  S.stamps.push({ page: S.page, ux, uy, sizeMm: holdMm(S.vp.scale), fresh: true });
+  S.stamps.push({ page: S.page, ux, uy, sizeMm: holdMm(S.vp.scale), sealId: S.held.id, fresh: true });
   if (navigator.vibrate) navigator.vibrate(20);
   setHold(false);
   drawStamps();
@@ -309,7 +321,8 @@ $('btnDone').onclick = async () => {
   busy(true);
   try {
     const doc = await PDFDocument.load(S.bytes, { ignoreEncryption: true });
-    const png = await doc.embedPng(sealCanvas(600).toDataURL('image/png'));
+    const now = new Date(), pngs = new Map();
+    for (const id of new Set(S.stamps.map((s) => s.sealId))) pngs.set(id, await doc.embedPng(sealCanvas(sealById(id), 600, now).toDataURL('image/png')));
     const pages = doc.getPages();
     for (const [p, r] of Object.entries(S.rot)) {
       if (!r) continue;
@@ -321,9 +334,12 @@ $('btnDone').onclick = async () => {
       const s = st.sizeMm * MM, th = (R * Math.PI) / 180, h = s / 2;
       const x = st.ux - (Math.cos(th) * h - Math.sin(th) * h);
       const y = st.uy - (Math.sin(th) * h + Math.cos(th) * h);
-      pg.drawImage(png, { x, y, width: s, height: s, rotate: degrees(R), opacity: 0.95 });
+      pg.drawImage(pngs.get(st.sealId), { x, y, width: s, height: s, rotate: degrees(R), opacity: 0.95 });
     }
-    doc.setModificationDate(new Date());
+    doc.setModificationDate(now);
+    // 押した記録（あとでPCのサムのポンに取り込むときに使う）
+    const rec = S.stamps.map((st) => { const s = sealById(st.sealId); return { page: st.page, sizeMm: Math.round(st.sizeMm * 10) / 10, label: s.label, uid: s.uid || '', uname: s.uname || '', qr: s.id, test: !!s.test }; });
+    doc.getInfoDict().set(window.PDFLib.PDFName.of('SamponStamps'), window.PDFLib.PDFHexString.fromText(JSON.stringify({ v: 1, app: 'mobile ' + VERSION, at: now.toISOString(), stamps: rec })));
     const bytes = await doc.save();
     S.out = new File([bytes], S.name, { type: 'application/pdf' });
     $('doneName').textContent = `${S.name}（${S.stamps.length}か所）`;
@@ -358,6 +374,189 @@ $('btnSetBack').onclick = () => show('scrHome');
 $('optSize').onchange = async (e) => { S.sizeMm = Number(e.target.value); await db.set('sizeMm', S.sizeMm); toast(`ハンコの大きさ：${S.sizeMm}mm`); };
 $('btnPinChange').onclick = () => lock('change');
 
+
+// ------------------------------------------------ v0.2.0 ハンコ一覧・持ち替え・QRで追加
+// 下から出る一覧
+function openSheet(title, body) {
+  $('sheetTitle').textContent = title;
+  const b = $('sheetBody'); b.textContent = ''; b.append(body);
+  $('sheetBg').hidden = false; $('sheet').hidden = false;
+}
+function closeSheet() { $('sheetBg').hidden = true; $('sheet').hidden = true; }
+$('btnSheetClose').onclick = closeSheet;
+$('sheetBg').onclick = closeSheet;
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function tileOf(s, { cur } = {}) {
+  const b = el(`<button class="tile${cur ? ' cur' : ''}">${s.id === defaultSeal().id && !s.test ? '<span class="star">★</span>' : ''}<img alt=""><span>${esc(s.test ? 'テスト' : s.label)}</span></button>`);
+  b.querySelector('img').src = urlOf(s);
+  return b;
+}
+
+// 設定のハンコ一覧（4列）
+let pickMode = ''; // '' | 'default' | 'delete'
+function renderSealGrid() {
+  const g = $('sealGrid'); if (!g) return;
+  g.textContent = '';
+  g.classList.toggle('picking', !!pickMode);
+  for (const s of sealList()) {
+    const t = tileOf(s);
+    t.onclick = () => onTile(s);
+    g.append(t);
+  }
+  const add = el('<button class="tile add"><b>＋</b>QRで追加</button>');
+  add.onclick = openAddSheet;
+  g.append(add);
+  $('pickBanner').hidden = !pickMode;
+  $('pickText').textContent = pickMode === 'default' ? 'いつも持つハンコをタップしてください' : '削除するハンコをタップしてください';
+}
+function setPick(m) { pickMode = m; renderSealGrid(); }
+async function onTile(s) {
+  if (!pickMode) return;
+  if (s.test) { toast('「テスト」印は、ハンコを追加すると自動で消えます'); return setPick(''); }
+  if (pickMode === 'default') { S.defaultId = s.id; await saveSeals(); toast(`いつも持つハンコ：${sealTitle(s)}`); return setPick(''); }
+  if (pickMode === 'delete') {
+    if (!confirm(`「${sealTitle(s)}」を削除しますか？\nもう一度使うときは、QRを作り直してもらいます。`)) return;
+    S.seals = S.seals.filter((x) => x.id !== s.id);
+    if (S.defaultId === s.id) S.defaultId = (S.seals[0] || {}).id || '';
+    await saveSeals(); toast('削除しました'); setPick('');
+  }
+}
+$('btnPickCancel').onclick = () => setPick('');
+$('btnSealGear').onclick = () => {
+  const box = document.createElement('div');
+  const b1 = el('<button class="opt">★ いつも持つハンコを決める<small>ハンコモードで最初に持つハンコ</small></button>');
+  const b2 = el('<button class="opt del">🗑 ハンコを削除する</button>');
+  b1.onclick = () => { closeSheet(); setPick('default'); };
+  b2.onclick = () => { closeSheet(); setPick('delete'); };
+  box.append(b1, b2);
+  openSheet('ハンコ一覧の設定', box);
+};
+$('btnSetBack').onclick = () => { setPick(''); show('scrHome'); };
+
+// ハンコモードで持ち替える
+$('btnSwap').onclick = () => {
+  const g = el('<div class="grid"></div>');
+  for (const s of sealList()) {
+    const t = tileOf(s, { cur: s.id === S.held.id });
+    t.onclick = () => { S.held = s; closeSheet(); drawHold(); toast(`持ち替えました：${sealTitle(s)}`, 1400); };
+    g.append(t);
+  }
+  openSheet('ハンコを持ち替える', g);
+};
+
+// QRで追加
+function openAddSheet() {
+  const box = document.createElement('div');
+  const b1 = el('<button class="opt">📷 カメラで読む<small>PCの画面に出たQRを読みます</small></button>');
+  const b2 = el('<button class="opt">🖼 画像から読む<small>送ってもらったQR画像・スクリーンショットを選びます</small></button>');
+  b1.onclick = () => { closeSheet(); startCam(); };
+  b2.onclick = () => { closeSheet(); $('qrImgPick').click(); };
+  box.append(b1, b2);
+  openSheet('ハンコを追加', box);
+}
+const b64uBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+let keyInfo = null;
+async function loadKey() {
+  if (keyInfo) return keyInfo;
+  const r = await fetch('./sampon-key.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('NO_KEY');
+  const j = await r.json();
+  if (j.sampon !== 'seal-key') throw new Error('NO_KEY');
+  j.key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: j.jwk.x, y: j.jwk.y, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  return (keyInfo = j);
+}
+async function verifyCode(code) {
+  const m = /^(SPN1\.([A-Za-z0-9_-]+))\.([A-Za-z0-9_-]+)$/.exec(String(code || '').trim());
+  if (!m) return { ok: false, msg: 'サムのポンのハンコではありません' };
+  let k;
+  try { k = await loadKey(); } catch { return { ok: false, msg: 'スマホ版に鍵ファイルがまだ置かれていません。管理者に連絡してください' }; }
+  const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k.key, b64uBytes(m[3]), new TextEncoder().encode(m[1]));
+  if (!ok) return { ok: false, msg: 'サムのポンのハンコではありません（署名が合いません）' };
+  const p = JSON.parse(new TextDecoder().decode(b64uBytes(m[2])));
+  if (p.kid !== k.kid) return { ok: false, msg: 'サムのポンのハンコではありません（鍵が違います）' };
+  const t = Date.now() / 1000, slack = 300;
+  if (t > p.exp + slack) return { ok: false, msg: 'このQRは期限切れです。もう一度作ってもらってください' };
+  if (t < p.iat - slack) return { ok: false, msg: 'スマホの時計がずれているようです。時刻を確かめてください' };
+  return { ok: true, p };
+}
+async function addFromCode(code) {
+  const v = await verifyCode(code);
+  if (!v.ok) { alert(v.msg); return false; }
+  const p = v.p;
+  const seal = { id: p.id, label: p.label, uid: p.uid, uname: p.uname, top: p.top, name: p.name, dir: p.dir, use: p.use, iat: p.iat, exp: p.exp, by: p.by, kid: p.kid, addedAt: new Date().toISOString() };
+  // 同じ人の同じ名前のハンコは入れ替え
+  const before = S.seals.findIndex((s) => s.id === p.id || (s.uid === p.uid && s.label === p.label));
+  if (before >= 0) S.seals[before] = seal; else S.seals.push(seal);
+  if (!S.defaultId || !S.seals.some((s) => s.id === S.defaultId)) S.defaultId = seal.id;
+  urlCache.clear();
+  await saveSeals();
+  $('addedImg').src = urlOf(seal);
+  $('addedName').textContent = sealTitle(seal) + (before >= 0 ? '（入れ替えました）' : '');
+  show('scrAdded');
+  return true;
+}
+$('btnAddedOk').onclick = () => show('scrSet');
+
+// QRを画像から読む
+function scanCanvas(cv) {
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  const d = g.getImageData(0, 0, cv.width, cv.height);
+  const r = window.jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
+  return r && r.data;
+}
+$('qrImgPick').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  busy(true);
+  try {
+    const bmp = await createImageBitmap(f);
+    let found = null;
+    for (const max of [1600, 1000, 2400]) {
+      const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+      if ((found = scanCanvas(cv))) break;
+    }
+    busy(false);
+    if (!found) return alert('画像の中にQRが見つかりませんでした。QRが大きく写った画像を選んでください');
+    await addFromCode(found);
+  } catch (err) { busy(false); console.error(err); alert('画像を読めませんでした'); }
+});
+
+// QRをカメラで読む
+let cam = null;
+async function startCam() {
+  show('scrCam'); $('camMsg').textContent = 'カメラを起動しています…';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    const v = $('camVideo'); v.srcObject = stream; await v.play();
+    $('camMsg').textContent = '枠の中にQRを入れてください';
+    cam = { stream, timer: 0, busy: false };
+    const cv = document.createElement('canvas');
+    const tick = async () => {
+      if (!cam) return;
+      if (v.videoWidth && !cam.busy) {
+        const k = Math.min(1, 800 / v.videoWidth);
+        cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+        cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+        const code = scanCanvas(cv);
+        if (code) { cam.busy = true; stopCam(); if (!(await addFromCode(code))) show('scrSet'); return; }
+      }
+      cam.timer = setTimeout(tick, 200);
+    };
+    tick();
+  } catch (err) {
+    console.warn(err); stopCam();
+    $('camMsg').textContent = 'カメラを使えませんでした。「画像から読む」を使ってください';
+  }
+}
+function stopCam() {
+  if (!cam) return;
+  clearTimeout(cam.timer); cam.stream.getTracks().forEach((t) => t.stop()); $('camVideo').srcObject = null; cam = null;
+}
+$('btnCamClose').onclick = () => { stopCam(); show('scrSet'); };
+
 // ------------------------------------------------ 起動
 (async function boot() {
   $('ver').textContent = VERSION;
@@ -366,7 +565,9 @@ $('btnPinChange').onclick = () => lock('change');
   $('a2hs').hidden = !(isIOS && !standalone);
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch {}
   try {
-    S.seal = (await db.get('seal')) || TEST_SEAL;
+    S.seals = (await db.get('seals')) || [];
+    S.defaultId = (await db.get('defaultId')) || '';
+    S.held = defaultSeal();
     S.sizeMm = (await db.get('sizeMm')) || 18;
   } catch (err) { console.warn(err); }
   $('optSize').value = String(S.sizeMm);

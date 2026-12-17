@@ -34,7 +34,7 @@
 
 <!-- ホーム -->
 <section id="scrHome" class="scr" hidden>
-  <header class="top"><b>サムのポン</b><span class="ver" id="ver"></span><button id="btnSettings" class="ghost">⚙ 設定</button></header>
+  <header class="top"><b>サムのポン</b><span class="ver" id="ver"></span><button id="btnSettings" class="ghost back">⚙ 設定</button></header>
   <div class="homeBody">
     <div id="a2hs" class="note warn" hidden>
       <b>先に「ホーム画面に追加」をしてください</b><br>
@@ -59,7 +59,7 @@
 <!-- 押す -->
 <section id="scrStamp" class="scr" hidden>
   <header class="top">
-    <button id="btnBack" class="ghost">← 戻る</button>
+    <button id="btnBack" class="ghost back">← 戻る</button>
     <span id="docName" class="docName"></span>
   </header>
   <div class="tools">
@@ -73,6 +73,7 @@
   <footer class="bottom">
     <button id="btnUndo" class="sub2">取り消し</button>
     <button id="btnHold" class="hold">㊞ ハンコを持つ</button>
+    <button id="btnSwap" class="hold" hidden>🔄 持ち替える</button>
     <button id="btnPut" class="primary" hidden>ここに押す</button>
     <button id="btnDone" class="primary">確定する</button>
   </footer>
@@ -93,23 +94,47 @@
 
 <!-- 設定 -->
 <section id="scrSet" class="scr" hidden>
-  <header class="top"><button id="btnSetBack" class="ghost">← 戻る</button><b>設定</b></header>
+  <header class="top"><button id="btnSetBack" class="ghost back">← 戻る</button><b>設定</b></header>
   <div class="homeBody">
-    <div class="sealRow big"><img id="sealImg2" alt="印鑑"></div>
-    <p class="sub center" id="sealInfo"></p>
+    <div class="secHead"><h2>ハンコ一覧</h2><button id="btnSealGear" class="gear">⚙ 設定</button></div>
+    <p class="help">⚙ で、いつも持つハンコを決めたり削除したりできます</p>
+    <div id="pickBanner" class="banner" hidden><span id="pickText"></span><button id="btnPickCancel">やめる</button></div>
+    <div id="sealGrid" class="grid"></div>
     <label class="row">最初のハンコの大きさ<br>（全体表示のとき）
       <select id="optSize"><option value="12">12mm</option><option value="15">15mm</option><option value="18">18mm</option><option value="21">21mm</option></select>
     </label>
     <button id="btnPinChange" class="sub2 wide">PINを変える</button>
-    <p class="sub">試作版です。いまは「テスト」印です。本物の印鑑は、あとでサムのポン（PC）のQRから入れられるようにします。</p>
+    <p class="sub">ハンコは、管理者がPCのサムのポンで作ったQRを読んで追加します。</p>
     <p class="sub" id="storeInfo"></p>
   </div>
 </section>
+
+<!-- QRを読む（カメラ） -->
+<section id="scrCam" class="scr" hidden>
+  <header class="top"><button id="btnCamClose" class="ghost back">✕ 閉じる</button><b>QRを読む</b></header>
+  <div class="cam"><video id="camVideo" playsinline muted autoplay></video><div class="frame"></div><p id="camMsg">枠の中にQRを入れてください</p></div>
+</section>
+
+<!-- 追加できた -->
+<section id="scrAdded" class="scr" hidden>
+  <header class="top"><b>ハンコを追加しました</b></header>
+  <div class="homeBody">
+    <div class="okBox"><div class="okTitle">✓ ハンコを追加しました</div><img id="addedImg" alt=""><div id="addedName"></div></div>
+    <div class="note warn">送ってもらったQR画像やスクリーンショットは、写真から消してください。<br>QRがあると、期限内はほかの人もこのハンコを追加できます。</div>
+    <button id="btnAddedOk" class="sub2 wide big">OK</button>
+  </div>
+</section>
+
+<!-- 下から出る一覧 -->
+<div id="sheetBg" class="sheetBg" hidden></div>
+<div id="sheet" class="sheet" hidden><h3 id="sheetTitle"></h3><div id="sheetBody"></div><button id="btnSheetClose" class="close">閉じる</button></div>
+<input id="qrImgPick" type="file" accept="image/*" hidden>
 
 <div id="toast" class="toast" hidden></div>
 <div id="busy" class="busy" hidden><div>処理中…</div></div>
 
 <script src="lib/pdf-lib.min.js"></script>
+<script src="lib/jsQR.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
