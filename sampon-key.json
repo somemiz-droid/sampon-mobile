@@ -1,0 +1,13 @@
+{
+ "sampon": "seal-key",
+ "v": 1,
+ "kid": "323372e03c0a",
+ "alg": "ES256",
+ "jwk": {
+  "kty": "EC",
+  "crv": "P-256",
+  "x": "QQrKiBS0Zt0HvqP-gSzy3mDG-gHYSx9zSCpdpLEhFF0",
+  "y": "yDQZEE60r6r3RK66HaIoZPtx0jxSpduNOaewgu3LIgc"
+ },
+ "createdAt": "2026-12-17T04:19:29.198Z"
+}
