@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.1.2 試作';
+const VERSION = 'v0.1.3 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -182,6 +182,7 @@ async function render(keep) {
   const base = page.getViewport({ scale: 1, rotation });
   const v = view();
   const cssW = Math.max(200, v.clientWidth - 20) * S.zoom;
+  S.scale1 = Math.max(200, v.clientWidth - 20) / base.width; // 全体（1倍）のときの倍率
   const vp = page.getViewport({ scale: cssW / base.width, rotation });
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let k = dpr; const maxPx = 12e6;
@@ -235,14 +236,20 @@ function setHold(on) {
     : '<span class="modeTag">見るモード</span>指で動かす・2本指で拡大';
   drawHold();
 }
+// 画面上のハンコは同じ大きさ。書類の倍率で「押される大きさ」が決まる（6〜30mm）
+const MIN_MM = 6, MAX_MM = 30;
+function holdMm(scale) { return Math.min(Math.max((S.sizeMm * S.scale1) / scale, MIN_MM), MAX_MM); }
 function drawHold(k = 1) {
-  const im = $('holdSeal');
-  if (!S.holding || !S.vp) { im.hidden = true; return; }
+  const im = $('holdSeal'), lb = $('holdSize');
+  if (!S.holding || !S.vp) { im.hidden = true; lb.hidden = true; return; }
   const r = view().getBoundingClientRect();
-  const size = S.sizeMm * MM * S.vp.scale * k;
+  const scale = S.vp.scale * k, mm = holdMm(scale), size = mm * MM * scale;
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   im.src = sealUrl;
-  Object.assign(im.style, { left: r.left + r.width / 2 - size / 2 + 'px', top: r.top + r.height / 2 - size / 2 + 'px', width: size + 'px', height: size + 'px' });
-  im.hidden = false;
+  Object.assign(im.style, { left: cx - size / 2 + 'px', top: cy - size / 2 + 'px', width: size + 'px', height: size + 'px' });
+  lb.textContent = `押される大きさ ${Math.round(mm)}mm` + (mm <= MIN_MM + 0.01 ? '（最小）' : mm >= MAX_MM - 0.01 ? '（最大）' : '');
+  lb.style.left = cx + 'px'; lb.style.top = cy + size / 2 + 12 + 'px';
+  im.hidden = false; lb.hidden = false;
 }
 $('btnHold').onclick = () => setHold(!S.holding);
 $('btnPut').onclick = () => {
@@ -251,7 +258,7 @@ $('btnPut').onclick = () => {
   const px = v.scrollLeft + v.clientWidth / 2 - pp.offsetLeft, py = v.scrollTop + v.clientHeight / 2 - pp.offsetTop;
   if (px < 0 || py < 0 || px > pp.offsetWidth || py > pp.offsetHeight) return toast('書類の外です。書類を動かして合わせてください');
   const [ux, uy] = S.vp.convertToPdfPoint(px, py);
-  S.stamps.push({ page: S.page, ux, uy, sizeMm: S.sizeMm, fresh: true });
+  S.stamps.push({ page: S.page, ux, uy, sizeMm: holdMm(S.vp.scale), fresh: true });
   if (navigator.vibrate) navigator.vibrate(20);
   setHold(false);
   drawStamps();
@@ -273,7 +280,7 @@ view().addEventListener('touchmove', (e) => {
   if (!pinch || e.touches.length !== 2) return;
   e.preventDefault();
   const [a, b] = e.touches;
-  const z = Math.min(Math.max(pinch.z0 * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d0, 1), 5);
+  const z = Math.min(Math.max(pinch.z0 * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d0, 0.5), 6);
   pinch.k = z / pinch.z0;
   $('paper').style.transform = `scale(${pinch.k})`;
   drawHold(pinch.k);

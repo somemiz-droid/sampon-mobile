@@ -69,3 +69,4 @@ button:active{transform:scale(.97)}
 .holdSeal{position:fixed;z-index:25;pointer-events:none;opacity:.85;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45));border-radius:50%;outline:2px dashed rgba(255,255,255,.95);outline-offset:3px}
 .modeTag{display:inline-block;background:#666;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;margin-right:6px}
 .modeTag.g{background:#2e7d32}
+.holdSize{position:fixed;z-index:26;transform:translateX(-50%);background:rgba(20,60,25,.88);color:#fff;font-size:13px;padding:3px 10px;border-radius:12px;pointer-events:none;white-space:nowrap}
