@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.2.0 試作';
+const VERSION = 'v0.2.1 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -55,7 +55,9 @@ function sealCanvas(seal, px = 600, date = new Date()) {
   if (u.date) items.push({ kind: 'date', text: `${yy}.${mm}.${dd}`, parts: [yy, mm, dd] });
   if (u.name && s.name) items.push({ kind: 'name', text: s.name });
   const n = items.length;
-  const font = (p) => `bold ${p}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif`;
+  // 字の形（QRで指定）。スマホに入っていない字はゴシックで描く
+  const fam = { m: '"Hiragino Mincho ProN","Hiragino Mincho Pro","Yu Mincho","Noto Serif CJK JP",', r: '"Hiragino Maru Gothic ProN","Hiragino Maru Gothic Pro",' }[s.font] || '';
+  const font = (p) => `bold ${p}px ${fam}"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif`;
   const chord = (off) => 2 * Math.sqrt(Math.max(r * r - off * off, 0));
   const line = (x1, y1, x2, y2) => { g.lineWidth = 5 * k; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -484,15 +486,17 @@ async function addFromCode(code) {
   const v = await verifyCode(code);
   if (!v.ok) { alert(v.msg); return false; }
   const p = v.p;
-  const seal = { id: p.id, label: p.label, uid: p.uid, uname: p.uname, top: p.top, name: p.name, dir: p.dir, use: p.use, iat: p.iat, exp: p.exp, by: p.by, kid: p.kid, addedAt: new Date().toISOString() };
-  // 同じ人の同じ名前のハンコは入れ替え
-  const before = S.seals.findIndex((s) => s.id === p.id || (s.uid === p.uid && s.label === p.label));
+  const seal = { id: p.id, label: p.label, uid: p.uid, uname: p.uname, top: p.top, name: p.name, dir: p.dir, font: p.font || 'g', use: p.use, iat: p.iat, exp: p.exp, by: p.by, kid: p.kid, addedAt: new Date().toISOString() };
+  // 入れ替えるのは、同じQRをもう一度読んだときと、中身がまったく同じときだけ（それ以外は追加）
+  const same = (s) => ['uid', 'label', 'top', 'name', 'dir', 'font'].every((k) => (s[k] || '') === (seal[k] || '')) && JSON.stringify(s.use) === JSON.stringify(seal.use);
+  const before = S.seals.findIndex((s) => s.id === p.id || same(s));
   if (before >= 0) S.seals[before] = seal; else S.seals.push(seal);
   if (!S.defaultId || !S.seals.some((s) => s.id === S.defaultId)) S.defaultId = seal.id;
   urlCache.clear();
   await saveSeals();
   $('addedImg').src = urlOf(seal);
-  $('addedName').textContent = sealTitle(seal) + (before >= 0 ? '（入れ替えました）' : '');
+  $('addedName').textContent = sealTitle(seal) + (before >= 0 ? '（同じハンコがあったので入れ替えました）' : '');
+  $('addedFont').hidden = !seal.font || seal.font === 'g';
   show('scrAdded');
   return true;
 }
