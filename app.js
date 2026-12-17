@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.2.2 試作';
+const VERSION = 'v0.2.3 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -364,7 +364,7 @@ $('btnSave').onclick = () => {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 };
 $('btnRedo').onclick = () => { show('scrStamp'); setHold(false); render(); };
-$('btnHome').onclick = () => { Object.assign(S, { pdf: null, bytes: null, stamps: [], out: null }); show('scrHome'); };
+$('btnHome').onclick = $('btnHome2').onclick = () => { Object.assign(S, { pdf: null, bytes: null, stamps: [], out: null }); show('scrHome'); };
 
 // ------------------------------------------------ 設定
 $('btnSettings').onclick = async () => {
