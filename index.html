@@ -65,8 +65,10 @@
   </header>
   <div class="tools">
     <button id="btnPrev">◀</button><span id="pageNo">1 / 1</span><button id="btnNext">▶</button>
-    <button id="btnRot" title="このページを回す">↻ 回転</button>
-    <button id="btnZoom">⤢ 全体</button>
+    <button id="btnRot" title="このページを回す">↻回転</button>
+    <button id="btnZoom">⤢全体</button>
+    <button id="btnPrint" title="印刷">🖨</button>
+    <button id="btnDl" title="ファイルに保存">⤓</button>
   </div>
   <div id="hint" class="hint"></div>
   <div id="view" class="view"><div id="paper" class="paper"><canvas id="cv"></canvas></div></div>
@@ -87,6 +89,7 @@
     <div class="doneMark">㊞</div>
     <p id="doneName" class="center"></p>
     <button id="btnShare" class="bigBtn">📤 送る（LINE WORKS など）</button>
+    <button id="btnPrint2" class="sub2 wide">🖨 印刷</button>
     <button id="btnSave" class="sub2 wide">💾 ファイルに保存</button>
     <button id="btnRedo" class="sub2 wide">↩ 押し直す</button>
     <button id="btnHome" class="sub2 wide big">🏠 ホームに戻る</button>
@@ -101,13 +104,21 @@
     <p class="help">⚙ で、いつも持つハンコを決めたり削除したりできます</p>
     <div id="pickBanner" class="banner" hidden><span id="pickText"></span><button id="btnPickCancel">やめる</button></div>
     <div id="sealGrid" class="grid"></div>
+    <p class="sub">ハンコは、管理者がPCのサムのポンで作ったQRを読んで追加します。ハンコの字（明朝・丸ゴシック）がこのスマホに入っていないときは、ゴシックで描きます。</p>
+
+    <h2 class="secT">プライバシー</h2>
+    <label id="bioRow" class="row" hidden>Face ID（指紋）で開く<input type="checkbox" id="optBio" class="sw"></label>
+    <p id="bioNote" class="sub" hidden>オンにすると、開くときに Face ID（指紋）が出ます。うまくいかないときは、パスワードでも開けます。</p>
+    <label class="row">パスワードを聞くまでの時間
+      <select id="optLockAfter"><option value="0">即時</option><option value="60000">1分</option><option value="300000">5分</option><option value="900000">15分</option><option value="3600000">1時間</option></select>
+    </label>
+    <p class="sub">ほかのアプリに切り替えたり閉じたりしてから、この時間がたつと、次に開いたときにパスワード（Face ID）を聞きます。「即時」は毎回聞きます。</p>
+    <button id="btnPinChange" class="sub2 wide">パスワードを変える</button>
+
+    <h2 class="secT">その他</h2>
     <label class="row">最初のハンコの大きさ<br>（全体表示のとき）
       <select id="optSize"><option value="12">12mm</option><option value="15">15mm</option><option value="18">18mm</option><option value="21">21mm</option></select>
     </label>
-    <label id="bioRow" class="row" hidden>Face ID（指紋）で開く<input type="checkbox" id="optBio" class="sw"></label>
-    <p id="bioNote" class="sub" hidden>オンにすると、開くときに Face ID（指紋）が出ます。うまくいかないときは、パスワードでも開けます。</p>
-    <button id="btnPinChange" class="sub2 wide">パスワードを変える</button>
-    <p class="sub">ハンコは、管理者がPCのサムのポンで作ったQRを読んで追加します。ハンコの字（明朝・丸ゴシック）がこのスマホに入っていないときは、ゴシックで描きます。</p>
     <p class="sub" id="storeInfo"></p>
   </div>
 </section>

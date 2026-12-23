@@ -2,7 +2,7 @@
 // PDFも印鑑もこのスマホの中だけで扱う。サーバーには何も送らない。
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 
-const VERSION = 'v0.2.6 試作';
+const VERSION = 'v0.2.7 試作';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 const { PDFDocument, degrees } = window.PDFLib;
 
@@ -333,9 +333,8 @@ $('btnBack').onclick = () => { if (S.stamps.length && !confirm('押したハン�
 window.addEventListener('resize', () => { if (S.screen === 'scrStamp' && S.vp) { const [fx, fy] = centerFrac(); const v = view(); render([fx, fy, v.clientWidth / 2, v.clientHeight / 2]); } });
 
 // ------------------------------------------------ 確定（PDFに書き込む）
-$('btnDone').onclick = async () => {
-  busy(true);
-  try {
+// いま置いてあるハンコを入れたPDFを作る（確定・印刷・保存で使う）
+async function buildOut() {
     const doc = await PDFDocument.load(S.bytes, { ignoreEncryption: true });
     const now = new Date(), pngs = new Map();
     for (const id of new Set(S.stamps.map((s) => s.sealId))) pngs.set(id, await doc.embedPng(sealCanvas(sealById(id), 600, now).toDataURL('image/png')));
@@ -357,7 +356,12 @@ $('btnDone').onclick = async () => {
     const rec = S.stamps.map((st) => { const s = sealById(st.sealId); return { page: st.page, sizeMm: Math.round(st.sizeMm * 10) / 10, label: s.label, uid: s.uid || '', uname: s.uname || '', qr: s.id, test: !!s.test }; });
     doc.getInfoDict().set(window.PDFLib.PDFName.of('SamponStamps'), window.PDFLib.PDFHexString.fromText(JSON.stringify({ v: 1, app: 'mobile ' + VERSION, at: now.toISOString(), stamps: rec })));
     const bytes = await doc.save();
-    S.out = new File([bytes], S.name, { type: 'application/pdf' });
+    return new File([bytes], S.name, { type: 'application/pdf' });
+}
+$('btnDone').onclick = async () => {
+  busy(true);
+  try {
+    S.out = await buildOut();
     $('doneName').textContent = `${S.name}（${S.stamps.length}か所）`;
     show('scrDone');
   } catch (err) {
@@ -371,11 +375,7 @@ $('btnShare').onclick = async () => {
   } catch (err) { if (err && err.name === 'AbortError') return; console.warn(err); }
   toast('送る画面を出せませんでした。「ファイルに保存」を使ってください', 3500);
 };
-$('btnSave').onclick = () => {
-  const f = S.out; if (!f) return;
-  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-};
+$('btnSave').onclick = () => { if (S.out) saveFile(S.out); };
 $('btnRedo').onclick = () => { show('scrStamp'); setHold(false); render(); };
 $('btnHome').onclick = $('btnHome2').onclick = () => { Object.assign(S, { pdf: null, bytes: null, stamps: [], out: null }); show('scrHome'); };
 
@@ -652,6 +652,34 @@ function askBio() {
   openSheet('パスキー（Face ID・指紋）を設定しますか？', box);
   $('btnSheetClose').textContent = 'あとで';
 }
+
+
+// 印刷・保存（押している途中でも、いま置いてあるハンコを入れたPDFで）
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function saveFile(f) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function printFile(f) {
+  if (isIOS() && navigator.canShare && navigator.canShare({ files: [f] })) {
+    toast('出てきたメニューの「プリント」を選んでください', 3500);
+    try { await navigator.share({ files: [f] }); } catch (e) { if (!e || e.name !== 'AbortError') console.warn(e); }
+    return;
+  }
+  const url = URL.createObjectURL(f), fr = document.createElement('iframe');
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  fr.src = url; document.body.append(fr);
+  fr.onload = () => setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { window.open(url, '_blank'); } }, 300);
+  setTimeout(() => { fr.remove(); URL.revokeObjectURL(url); }, 120000);
+}
+async function currentFile() {
+  if (S.screen === 'scrDone' && S.out) return S.out;
+  if (!S.stamps.length) return new File([S.bytes], S.name, { type: 'application/pdf' });
+  busy(true);
+  try { return await buildOut(); } finally { busy(false); }
+}
+$('btnPrint').onclick = $('btnPrint2').onclick = async () => { try { printFile(await currentFile()); } catch (e) { console.error(e); toast('印刷できませんでした', 3000); } };
+$('btnDl').onclick = async () => { try { saveFile(await currentFile()); } catch (e) { console.error(e); toast('保存できませんでした', 3000); } };
 
 // ------------------------------------------------ 起動
 (async function boot() {
